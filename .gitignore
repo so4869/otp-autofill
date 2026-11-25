@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+
+# 설정 페이지에서 내보낸 백업 파일 (암호화돼 있지만 저장소에는 올리지 않는다)
+otp-autofill-backup-*.json

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>가짜 로그인 페이지</title>
+    <style>
+      body { font: 15px/1.6 -apple-system, sans-serif; max-width: 520px; margin: 48px auto; padding: 0 16px; }
+      input { font: inherit; padding: 6px 8px; }
+      button { font: inherit; padding: 6px 12px; }
+    </style>
+  </head>
+  <body>
+    <!-- 규칙이 걸린 사이트 흉내. 실제 content.js 가 그대로 들어간다. -->
+    <h1>가짜 로그인 페이지</h1>
+    <!-- ?who=계정 : 처음부터 표시, ?wholate=계정 : 아래 "2단계" 버튼을 눌러야 표시 -->
+    <p id="who"></p>
+    <form id="login">
+      <label>인증 코드 <input id="otp" name="otp" inputmode="numeric" /></label>
+      <button>확인</button>
+    </form>
+    <p id="result"></p>
+    <p><button id="later" type="button">2단계 화면으로 넘어가기 (입력창이 나중에 생김)</button></p>
+    <div id="step2"></div>
+
+    <script>
+      document.getElementById('login').addEventListener('submit', (event) => {
+        event.preventDefault();
+        document.getElementById('result').textContent = `제출된 코드: ${event.target.otp.value}`;
+      });
+      const query = new URLSearchParams(location.search);
+      const ask = (account) => {
+        if (account) document.getElementById('who').textContent = `${account} 에 대한 OTP를 입력하세요`;
+      };
+      ask(query.get('who'));
+      document.getElementById('later').addEventListener('click', () => {
+        document.getElementById('step2').innerHTML = '<label>2단계 코드 <input id="late-otp" /></label>';
+        ask(query.get('wholate'));
+      });
+      window.__senderKind = 'content';
+    </script>
+    <script src="shim.js"></script>
+    <script type="module">
+      await import('../extension/src/background.js');
+      const script = document.createElement('script');
+      script.src = '../extension/src/content.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>

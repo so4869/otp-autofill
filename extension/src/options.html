@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OTP 자동입력 설정</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="options">
+    <main>
+      <h1>OTP 자동입력 설정</h1>
+
+      <section id="setup" hidden>
+        <h2>마스터 비밀번호 만들기</h2>
+        <p class="hint">
+          OTP 시크릿은 이 비밀번호로 암호화되어 이 브라우저 안에만 저장됩니다. 잊어버리면 복구할 수 없으니, 폰의 OTP 앱은
+          지우지 말고 그대로 두세요.
+        </p>
+        <form id="setup-form" class="narrow">
+          <label>
+            마스터 비밀번호 (8자 이상)
+            <input id="setup-pass" type="password" autocomplete="new-password" required minlength="8" />
+          </label>
+          <label>
+            한 번 더
+            <input id="setup-pass2" type="password" autocomplete="new-password" required />
+          </label>
+          <button class="primary">만들기</button>
+          <p id="setup-error" class="error" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="locked" hidden>
+        <h2>잠겨 있습니다</h2>
+        <form id="unlock-form" class="narrow">
+          <label>
+            마스터 비밀번호
+            <input id="unlock-pass" type="password" autocomplete="current-password" required />
+          </label>
+          <button class="primary">잠금 해제</button>
+          <p id="unlock-error" class="error" role="alert"></p>
+        </form>
+      </section>
+
+      <div id="app" hidden>
+        <section>
+          <h2>계정 <span id="account-count" class="hint"></span></h2>
+          <div class="actions">
+            <button id="scan-start">카메라로 QR 스캔</button>
+            <label class="btn">
+              QR 이미지 열기
+              <input id="qr-file" type="file" accept="image/*" hidden />
+            </label>
+          </div>
+          <div id="scanner" hidden>
+            <video id="video" playsinline muted></video>
+            <button id="scan-stop">스캔 끝내기</button>
+          </div>
+          <p class="hint" style="margin-top: 10px">
+            Google OTP 앱: 메뉴 → 계정 이전 → 계정 내보내기에서 나오는 QR을 카메라에 비추세요. QR이 여러 장이면 차례로
+            비추면 됩니다. QR 이미지는 이 페이지에 붙여넣어도(⌘V) 됩니다.
+          </p>
+          <details>
+            <summary>직접 입력</summary>
+            <form id="manual-form">
+              <div class="grid2">
+                <label>서비스 이름 <input id="manual-issuer" type="text" placeholder="GitHub" /></label>
+                <label>계정 <input id="manual-account" type="text" placeholder="me@example.com" /></label>
+              </div>
+              <label>
+                시크릿 키 또는 otpauth:// 주소
+                <input id="manual-secret" type="text" autocomplete="off" spellcheck="false" required />
+              </label>
+              <div><button class="primary">추가</button></div>
+            </form>
+          </details>
+          <p id="add-status" class="status" role="status"></p>
+          <details id="entries-wrap">
+            <summary id="entries-summary">계정 목록</summary>
+            <div class="table">
+              <div id="entries-head" class="tr head" hidden>
+                <span>별칭</span><span>서비스 이름</span><span>계정</span><span>코드</span><span></span>
+              </div>
+              <div id="entries" class="table"></div>
+            </div>
+            <p class="hint" style="margin-top: 8px">
+              별칭을 넣으면 팝업, 규칙의 계정 선택, 페이지 위 코드 창에 "서비스 이름 (계정)" 대신 별칭이 표시됩니다.
+            </p>
+          </details>
+        </section>
+
+        <section>
+          <h2>사이트 규칙</h2>
+          <p class="hint">
+            주소가 URL 패턴에 맞으면 화면 오른쪽 위에 그 계정의 코드를 띄웁니다. <code>*</code> 는 아무 문자열입니다. 예:
+            <code>https://github.com/sessions/two-factor*</code>, <code>https://*.okta.com/*</code><br />
+            <b>스크립트 자동 실행</b>을 켜면 현재 코드가 든 <code>OTP</code> 상수를 만들어 준 뒤 입력한 JS를 그 페이지에서
+            실행합니다. <b>반복 실행</b>을 켜면 정한 간격마다 그 시점의 코드로 다시 실행합니다.
+          </p>
+          <p id="userscripts-warning" class="warn" hidden></p>
+          <div id="rules"></div>
+          <div class="actions">
+            <button id="rule-add">규칙 추가</button>
+            <span id="rules-status" class="status" role="status"></span>
+          </div>
+        </section>
+
+        <section>
+          <h2>백업</h2>
+          <p class="hint">
+            계정과 규칙을 파일 하나로 내보내고 가져옵니다. 파일은 그때 입력하는 암호로 암호화됩니다. 가져오면 지금 있는 것에
+            합쳐집니다.
+          </p>
+          <div class="actions">
+            <button id="export">내보내기</button>
+            <label class="btn">
+              가져오기
+              <input id="import-file" type="file" accept=".json,application/json" hidden />
+            </label>
+            <span id="backup-status" class="status" role="status"></span>
+          </div>
+        </section>
+
+        <section>
+          <h2>잠금</h2>
+          <div class="narrow">
+            <label>
+              자동 잠금 (분, 0이면 Chrome을 닫을 때까지 열어 둠)
+              <input id="autolock" type="number" min="0" max="1440" step="1" />
+            </label>
+            <div class="actions">
+              <button id="lock-now">지금 잠그기</button>
+              <span id="lock-status" class="status" role="status"></span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="pass-dialog">
+      <form>
+        <h2 id="pass-title"></h2>
+        <p id="pass-hint" class="hint"></p>
+        <label>
+          암호
+          <input id="pass-1" type="password" autocomplete="off" required />
+        </label>
+        <label id="pass-2-wrap">
+          암호 확인
+          <input id="pass-2" type="password" autocomplete="off" />
+        </label>
+        <p id="pass-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="pass-cancel">취소</button>
+          <button class="primary">확인</button>
+        </div>
+      </form>
+    </dialog>
+
+    <template id="rule-template">
+      <details class="rule">
+        <summary><span class="rule-title"></span> <span class="rule-meta"></span></summary>
+        <form>
+          <label>
+            별칭 (선택) — 넣으면 페이지 위 코드 창에 계정 이름 대신 이 이름이 표시됩니다
+            <input name="alias" type="text" placeholder="비워 두면 계정 이름" />
+          </label>
+          <div class="grid2">
+            <label>
+              URL 패턴
+              <input name="pattern" type="text" placeholder="https://github.com/sessions/two-factor*" required />
+            </label>
+            <label>
+              계정
+              <select name="entryId" required></select>
+            </label>
+          </div>
+          <label>
+            이 요소가 나타나면 동작 (CSS 선택자, 선택)
+            <input name="selector" type="text" placeholder="비워 두면 페이지가 열릴 때" spellcheck="false" />
+          </label>
+          <label>
+            판정 조건 JS (선택) — 결과가 참이면 이 규칙이 동작합니다. 같은 주소에 계정이 여러 개일 때 계정마다 규칙을 만들고
+            여기서 가릅니다. 여러 줄로 쓸 수 있고, <code>return</code> 으로 값을 돌려주거나 마지막 줄에 값을 두면 됩니다.
+            <textarea
+              name="condition"
+              spellcheck="false"
+              placeholder="const text = document.body.innerText;&#10;return text.indexOf('sss@aaa.com') > -1;"
+            ></textarea>
+          </label>
+          <label class="check"><input type="checkbox" name="autoRun" /> 스크립트 자동 실행</label>
+          <div class="script-fields" hidden>
+            <label>
+              JS — <code>OTP</code> 에 현재 코드가 문자열로 들어 있습니다
+              <textarea
+                name="code"
+                spellcheck="false"
+                placeholder="const input = document.querySelector('input[name=otp]');&#10;if (!input) return;&#10;input.value = OTP;&#10;input.dispatchEvent(new Event('input', { bubbles: true }));"
+              ></textarea>
+            </label>
+            <div class="actions">
+              <label class="check"><input type="checkbox" name="repeat" /> 반복 실행</label>
+              <label class="check interval">
+                간격
+                <input name="repeatMs" type="number" min="100" step="100" value="1000" aria-label="반복 간격 (ms)" />
+                ms (최소 100)
+              </label>
+            </div>
+          </div>
+          <div class="actions">
+            <label class="check"><input type="checkbox" name="enabled" checked /> 사용</label>
+            <button class="primary">저장</button>
+            <button type="button" class="danger" data-act="delete">삭제</button>
+            <span class="status" role="status"></span>
+          </div>
+      
+        </form>
+      </details>
+    </template>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

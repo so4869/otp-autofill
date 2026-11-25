@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>확장 화면 미리보기</title>
+  </head>
+  <body>
+    <!-- harness.html?page=options 또는 ?page=popup : 실제 백그라운드 코드와 화면 코드를 그대로 불러온다. -->
+    <script src="shim.js"></script>
+    <script type="module">
+      const page = new URLSearchParams(location.search).get('page') || 'options';
+      await import('../extension/src/background.js');
+      const html = await (await fetch(`../extension/src/${page}.html`)).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '../extension/src/style.css';
+      document.head.append(link);
+      document.body.className = doc.body.className;
+      document.body.innerHTML = doc.body.innerHTML;
+      await import(`../extension/src/${page}.js`);
+      window.__ready = true;
+    </script>
+  </body>
+</html>

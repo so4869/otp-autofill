@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>OTP</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="popup">
+    <section id="view-setup" hidden>
+      <p>아직 설정 전입니다. 마스터 비밀번호를 만들고 계정을 추가하세요.</p>
+      <button id="open-setup" class="primary">설정 시작</button>
+    </section>
+
+    <section id="view-locked" hidden>
+      <form id="unlock-form">
+        <label>
+          마스터 비밀번호
+          <input id="password" type="password" autocomplete="current-password" autofocus />
+        </label>
+        <button class="primary">잠금 해제</button>
+        <p id="unlock-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="view-main" hidden>
+      <input id="filter" type="search" placeholder="계정 검색" aria-label="계정 검색" />
+      <ul id="list"></ul>
+      <p id="empty" class="hint" hidden>등록된 계정이 없습니다. 설정에서 추가하세요.</p>
+      <footer>
+        <button id="add-rule" hidden>이 사이트 규칙 추가</button>
+        <button id="open-options">설정</button>
+        <button id="lock">잠금</button>
+        <span id="toast" role="status"></span>
+      </footer>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

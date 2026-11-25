@@ -1,0 +1,416 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --panel: #f4f5f7;
+  --text: #1c1f26;
+  --muted: #667085;
+  --line: #d9dce3;
+  --accent: #2f6fed;
+  --accent-text: #ffffff;
+  --danger: #c62828;
+  --warn-bg: #fff4d6;
+  --warn-text: #6b4e00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171a21;
+    --panel: #20242e;
+    --text: #eceef2;
+    --muted: #9aa3b2;
+    --line: #343a47;
+    --accent: #6f9dff;
+    --accent-text: #0e1220;
+    --danger: #ff8a80;
+    --warn-bg: #3b3115;
+    --warn-text: #ffdc8a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+
+h2 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+
+p {
+  margin: 0 0 10px;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="number"],
+select,
+textarea {
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+textarea {
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-height: 120px;
+  resize: vertical;
+  tab-size: 2;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+label {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+label > input,
+label > select,
+label > textarea {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+button,
+.btn {
+  display: inline-block;
+  padding: 7px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 14px;
+}
+
+button:hover,
+.btn:hover {
+  border-color: var(--accent);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 12.5px;
+  min-height: 1.2em;
+}
+
+.status {
+  font-size: 12.5px;
+  min-height: 1.2em;
+  color: var(--muted);
+}
+
+.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+code {
+  font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--panel);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------- 팝업 ---------- */
+
+body.popup {
+  width: 340px;
+  padding: 12px;
+}
+
+body.popup form {
+  display: grid;
+  gap: 10px;
+}
+
+#list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: 380px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+#list button.entry {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+}
+
+.entry .name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry .account {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry .code {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  text-align: right;
+  font: 600 18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry .left {
+  display: block;
+  font: 11px -apple-system, sans-serif;
+  color: var(--muted);
+}
+
+body.popup footer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+body.popup footer button {
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+
+#toast {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+/* ---------- 설정 ---------- */
+
+body.options main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+body.options section {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.narrow {
+  max-width: 360px;
+  display: grid;
+  gap: 10px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+#scanner video {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 8px;
+  background: #000;
+  display: block;
+  margin: 10px 0;
+}
+
+details {
+  margin-top: 10px;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+details form {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  max-width: 480px;
+}
+
+.table {
+  display: grid;
+  gap: 6px;
+}
+
+.table .tr {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 104px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.table .tr.head {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-top: 10px;
+}
+
+/* 머리줄의 마지막 칸을 삭제 버튼 너비에 맞춘다 */
+.table .tr.head span:last-child {
+  width: 50px;
+}
+
+.table .tr .code-box {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.table .tr .code {
+  font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.table .tr .left {
+  font-size: 11px;
+}
+
+.script-fields {
+  display: grid;
+  gap: 10px;
+  padding-left: 22px;
+}
+
+label.check.interval input {
+  width: 96px;
+  margin: 0;
+}
+
+.rule {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  background: var(--panel);
+}
+
+.rule > summary {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule .rule-title {
+  font-weight: 600;
+}
+
+.rule .rule-meta {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-left: 6px;
+}
+
+.rule form {
+  max-width: none;
+}
+
+dialog {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 18px;
+  width: min(360px, 90vw);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+dialog form {
+  display: grid;
+  gap: 10px;
+}
