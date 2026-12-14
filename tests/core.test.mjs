@@ -17,6 +17,7 @@ import {
   sealWithPassphrase,
   openWithPassphrase,
 } from '../extension/src/vault.js';
+import { pack, unpack, staleKeys, CHUNK_CHARS } from '../extension/src/syncpack.js';
 import {
   parsePattern,
   matchesUrl,
@@ -302,4 +303,31 @@ test('판정 조건 JS 감싸기', async () => {
   } finally {
     console.error = originalError;
   }
+});
+
+test('동기화 데이터 나누기와 합치기', async () => {
+  // 조각 여러 개가 필요한 크기 (따옴표·한글이 섞여도 그대로 돌아와야 한다)
+  const payload = { v: 1, rev: 'rev-1', vault: { ct: 'A'.repeat(CHUNK_CHARS * 2 + 123) }, note: '따옴표 " 와 한글' };
+  const items = await pack(payload);
+  assert.equal(items.meta.chunks, 3);
+  assert.equal(items.meta.rev, 'rev-1');
+  assert.deepEqual(Object.keys(items).sort(), ['c0', 'c1', 'c2', 'meta']);
+  // 항목 하나는 Chrome 제한(8192)보다 작아야 한다: 키 길이 + JSON 글자열 길이
+  for (const [key, value] of Object.entries(items)) assert.ok(key.length + JSON.stringify(value).length < 8192, key);
+  assert.deepEqual(await unpack(JSON.parse(JSON.stringify(items))), payload);
+
+  assert.equal(await unpack({}), null);
+  assert.equal(await unpack(undefined), null);
+  // 조각이 아직 덜 왔거나, 예전 조각과 새 meta 가 섞인 상태
+  const { c1, ...missing } = items;
+  assert.deepEqual(await unpack(missing), { incomplete: true });
+  assert.deepEqual(await unpack({ ...items, c1: 'B'.repeat(CHUNK_CHARS) }), { incomplete: true });
+  await assert.rejects(unpack({ meta: { v: 2, chunks: 1 } }), /형식/);
+  await assert.rejects(pack({ rev: 'x', big: 'A'.repeat(100_000) }), /용량/);
+
+  // 내용이 줄어 조각 수가 줄면 뒤에 남은 예전 조각을 지워야 한다
+  const small = await pack({ v: 1, rev: 'rev-2', vault: { ct: 'short' } });
+  assert.equal(small.meta.chunks, 1);
+  assert.deepEqual(staleKeys(items, small.meta.chunks).sort(), ['c1', 'c2']);
+  assert.deepEqual(staleKeys({ meta: {}, c0: '', other: 1 }, 1), []);
 });

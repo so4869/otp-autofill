@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "내 OTP 자동입력",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "사이트 규칙에 따라 OTP 코드를 화면에 띄우고, 직접 쓴 JS로 입력합니다. 모든 데이터는 이 브라우저 안에만 저장됩니다.",
   "minimum_chrome_version": "135",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3VEGZyRZgf9aST1n0aVKcQK+fV93bd7h03v6P9crgda1edkA8wBZcqWLtj2YKoF7LnDSc6CGR52q6JpZD+N2RrrLVfm+9sTr4LHruruC42KUwm9Q6MzKqfPxgyQ1YC2pVCZICiNMi02DRRQETKUhhGHEd3jUQgsQxQkeNQm1qtRf8z+h67Yv9GUP3oFDXTeiCffqINDanF1SvrDmuiCGmM4C/TAKeDqlc7mObrAbXKHXlHVS/3qYTqJWXeBPcffgEKFcHCKYcNF+FF/LKvTjIAiptk6BrextexgbpW/vzMnRqhQzZnQBXCsCIUYlKZTPIGxUrqHzCtoqKz77VE/1swIDAQAB",
   "permissions": ["storage", "scripting", "userScripts", "activeTab"],
   "host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "background": {

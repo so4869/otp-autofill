@@ -9,23 +9,52 @@
   const listeners = [];
   const log = (window.__log = { tabsCreated: [], tabMessages: [], executed: [], optionsOpened: false });
 
-  const area = (store) => ({
-    async get(keys) {
-      const out = {};
-      for (const key of [].concat(keys)) {
-        const raw = store.getItem(`ext:${key}`);
-        if (raw !== null) out[key] = JSON.parse(raw);
-      }
-      return out;
-    },
-    async set(values) {
-      for (const [key, value] of Object.entries(values)) store.setItem(`ext:${key}`, JSON.stringify(value));
-    },
-    async remove(keys) {
-      for (const key of [].concat(keys)) store.removeItem(`ext:${key}`);
-    },
-    async setAccessLevel() {},
-  });
+  // ?device=b 처럼 주면 다른 기기인 척한다: local·session 은 기기마다 따로, sync 는 함께 쓴다.
+  const device = params.get('device') || '';
+  const changeListeners = [];
+
+  const area = (store, prefix, name) => {
+    const keysOf = () => Object.keys(store).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+    const notify = (changes) => {
+      if (name !== 'sync' || !Object.keys(changes).length) return;
+      queueMicrotask(() => changeListeners.forEach((fn) => fn(changes, name)));
+    };
+    return {
+      async get(keys) {
+        const out = {};
+        for (const key of keys == null ? keysOf() : [].concat(keys)) {
+          const raw = store.getItem(prefix + key);
+          if (raw !== null) out[key] = JSON.parse(raw);
+        }
+        return out;
+      },
+      async set(values) {
+        const changes = {};
+        for (const [key, value] of Object.entries(values)) {
+          store.setItem(prefix + key, JSON.stringify(value));
+          changes[key] = { newValue: value };
+        }
+        notify(changes);
+      },
+      async remove(keys) {
+        const changes = {};
+        for (const key of [].concat(keys)) {
+          store.removeItem(prefix + key);
+          changes[key] = {};
+        }
+        notify(changes);
+      },
+      async clear() {
+        const changes = {};
+        for (const key of keysOf()) {
+          store.removeItem(prefix + key);
+          changes[key] = {};
+        }
+        notify(changes);
+      },
+      async setAccessLevel() {},
+    };
+  };
 
   const sender = () =>
     kind === 'content'
@@ -54,7 +83,12 @@
         log.optionsOpened = true;
       },
     },
-    storage: { local: area(localStorage), session: area(sessionStorage) },
+    storage: {
+      local: area(localStorage, `ext${device}:`, 'local'),
+      session: area(sessionStorage, `ext${device}:`, 'session'),
+      sync: area(localStorage, 'sync:', 'sync'),
+      onChanged: { addListener: (fn) => changeListeners.push(fn) },
+    },
     tabs: {
       query: async () => [{ id: 1, url: params.get('tab') || 'https://github.com/sessions/two-factor/app' }],
       create: async (options) => void log.tabsCreated.push(options),

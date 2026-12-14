@@ -5,6 +5,8 @@
 //   storage.local   vault    { v, salt, iterations, iv, ct }  ← { entries: [...] } 를 암호화한 것
 //                   rules    [{ id, alias, pattern, entryId, selector, condition, autoRun, code, repeat, repeatMs, enabled }]
 //                   settings { autoLockMinutes }
+//                   sync     { enabled, rev, at, error, dirty }   ← 기기 간 동기화 상태
+//   storage.sync    meta, c0, c1 …   ← 금고와 (암호화한) 규칙의 사본. syncpack.js 참고
 //   storage.session key, lastUsed  (브라우저를 닫으면 사라진다)
 
 import { totp, normalizeEntry } from './totp.js';
@@ -19,6 +21,7 @@ import {
   sealWithPassphrase,
   openWithPassphrase,
 } from './vault.js';
+import { pack, unpack, staleKeys } from './syncpack.js';
 import { matchesUrl, normalizeRule, parsePattern, upgradeRule, wrapCondition, wrapUserCode } from './rules.js';
 
 const SCRIPT_ID = 'otp-rules';
@@ -27,6 +30,7 @@ const SCRIPT_TIMEOUT_MS = 10_000;
 
 const local = chrome.storage.local;
 const session = chrome.storage.session;
+const remote = chrome.storage.sync;
 
 class LockedError extends Error {
   constructor() {
@@ -133,16 +137,242 @@ async function saveRules(rules) {
   await syncContentScripts();
 }
 
+// --- 기기 간 동기화 (chrome.storage.sync) ---
+//
+// 이 기기의 금고와 규칙이 원본이고, 동기화 저장소에는 그 사본을 올린다.
+// 금고는 이미 암호문이고 규칙도 같은 키로 암호화해서 올리므로, 구글 계정에는 암호문만 남는다.
+// 기기끼리는 통째로 맞춘다: 나중에 올린 쪽으로 덮어쓴다.
+//
+//   storage.local  sync  { enabled, rev, at, error, dirty }
+//     rev   이 기기가 마지막으로 올렸거나 받은 기록의 이름표 (같으면 받을 것이 없다)
+//     dirty 이 기기의 변경을 올리지 못한 상태 (이때는 받아서 덮어쓰지 않는다)
+
+async function getSyncState() {
+  const { sync } = await local.get('sync');
+  return { enabled: false, rev: null, at: null, error: null, dirty: false, ...sync };
+}
+
+async function setSyncState(patch) {
+  await local.set({ sync: { ...(await getSyncState()), ...patch } });
+}
+
+// 동기화 저장소의 내용. 없으면 null, 조각이 덜 도착했으면 { incomplete: true }.
+async function readRemote() {
+  return unpack(await remote.get(null));
+}
+
+function checkRemoteVault(vault) {
+  const ok =
+    vault &&
+    typeof vault.salt === 'string' &&
+    typeof vault.iv === 'string' &&
+    typeof vault.ct === 'string' &&
+    Number.isInteger(vault.iterations) &&
+    vault.iterations >= 1 &&
+    vault.iterations <= 10_000_000;
+  if (!ok) throw new Error('동기화된 금고의 형식이 올바르지 않습니다');
+}
+
+async function writeRemote(key) {
+  const { vault } = await local.get('vault');
+  const payload = {
+    v: 1,
+    rev: crypto.randomUUID(),
+    savedAt: new Date().toISOString(),
+    vault,
+    rules: await encryptJson(key, await getRules()),
+  };
+  const items = await pack(payload);
+  const before = await remote.get(null);
+  await remote.set(items);
+  const stale = staleKeys(before, items.meta.chunks);
+  if (stale.length) await remote.remove(stale);
+  await setSyncState({ rev: payload.rev, at: payload.savedAt, error: null, dirty: false });
+}
+
+// 계정이나 규칙을 고친 뒤에 부른다. 실패해도 방금 한 작업은 그대로 두고 상태에만 남긴다.
+async function pushIfEnabled() {
+  const state = await getSyncState();
+  if (!state.enabled) return;
+  const key = await getKey({ touch: false });
+  if (!key) return;
+  try {
+    await writeRemote(key);
+  } catch (error) {
+    await setSyncState({ error: `올리지 못했습니다: ${error.message}`, dirty: true });
+  }
+}
+
+// 다른 기기에서 올린 내용을 이 기기에 반영한다. 잠겨 있으면 넘어가고, 잠금을 풀 때 다시 확인한다.
+async function pullIfEnabled() {
+  const state = await getSyncState();
+  if (!state.enabled || state.dirty) return;
+  const key = await getKey({ touch: false });
+  if (!key) return;
+  let payload;
+  try {
+    payload = await readRemote();
+  } catch (error) {
+    await setSyncState({ error: error.message });
+    return;
+  }
+  if (!payload || payload.incomplete || payload.rev === state.rev) return;
+  let rules;
+  try {
+    checkRemoteVault(payload.vault);
+    await decryptJson(key, payload.vault);
+    rules = (await decryptJson(key, payload.rules)).map((rule) => ({ id: String(rule.id), ...normalizeRule(rule) }));
+  } catch {
+    await setSyncState({
+      error: '동기화된 금고를 이 기기의 마스터 비밀번호로 열 수 없습니다. 동기화를 껐다 켜서 다시 연결하세요.',
+    });
+    return;
+  }
+  await local.set({ vault: payload.vault });
+  await saveRules(rules);
+  await setSyncState({ rev: payload.rev, at: payload.savedAt, error: null });
+}
+
+// incoming 의 계정·규칙을 data / rules 에 합친다. 같은 시크릿의 계정, 내용이 같은 규칙은 다시 넣지 않는다.
+function mergeInto(data, rules, incoming) {
+  const idMap = new Map();
+  let entries = 0;
+  for (const raw of incoming.entries ?? []) {
+    const entry = normalizeEntry(raw);
+    const existing = data.entries.find((e) => e.secret === entry.secret);
+    if (existing) {
+      idMap.set(raw.id, existing.id);
+      continue;
+    }
+    const id = crypto.randomUUID();
+    data.entries.push({ id, alias: cleanAlias(raw.alias), ...entry });
+    idMap.set(raw.id, id);
+    entries++;
+  }
+  let added = 0;
+  for (const raw of incoming.rules ?? []) {
+    const entryId = idMap.get(raw.entryId);
+    if (!entryId) continue;
+    const rule = normalizeRule({ ...raw, entryId });
+    const same = (r) =>
+      r.alias === rule.alias &&
+      r.pattern === rule.pattern &&
+      r.entryId === rule.entryId &&
+      r.selector === rule.selector &&
+      r.condition === rule.condition &&
+      r.autoRun === rule.autoRun &&
+      r.code === rule.code &&
+      r.repeat === rule.repeat &&
+      r.repeatMs === rule.repeatMs;
+    if (rules.some(same)) continue;
+    rules.push({ id: crypto.randomUUID(), ...rule });
+    added++;
+  }
+  return { entries, rules: added };
+}
+
+const syncHandlers = {
+  // 동기화를 켠다. 구글 계정에 이미 금고가 있으면 거기에 이 기기의 것을 합친다.
+  async syncEnable({ password }) {
+    const key = await requireKey();
+    const payload = await readRemote();
+    if (payload?.incomplete) throw new Error('동기화 데이터가 아직 다 도착하지 않았습니다. 잠시 뒤 다시 시도하세요.');
+    if (!payload) {
+      await setSyncState({ enabled: true, dirty: false, error: null });
+      await writeRemote(key);
+      return { status: 'uploaded' };
+    }
+
+    checkRemoteVault(payload.vault);
+    let remoteKey = key;
+    let data;
+    try {
+      data = await decryptJson(key, payload.vault);
+    } catch {
+      // 다른 마스터 비밀번호로 만든 금고다. 그 비밀번호를 받아서 연다.
+      if (typeof password !== 'string') return { status: 'needPassword' };
+      remoteKey = await deriveKeyBytes(password, fromB64(payload.vault.salt), payload.vault.iterations);
+      try {
+        data = await decryptJson(remoteKey, payload.vault);
+      } catch {
+        throw new Error('비밀번호가 틀렸습니다');
+      }
+    }
+    const rules = (await decryptJson(remoteKey, payload.rules)).map(upgradeRule);
+    const mine = { entries: (await loadData(key)).entries, rules: await getRules() };
+    const added = mergeInto(data, rules, mine);
+
+    await local.set({
+      vault: {
+        v: 1,
+        salt: payload.vault.salt,
+        iterations: payload.vault.iterations,
+        ...(await encryptJson(remoteKey, data)),
+      },
+    });
+    await saveRules(rules);
+    await session.set({ key: toB64(remoteKey), lastUsed: Date.now() });
+    await setSyncState({ enabled: true, dirty: false, error: null });
+    await writeRemote(remoteKey);
+    return { status: 'merged', passwordChanged: remoteKey !== key, entries: data.entries.length, rules: rules.length, added };
+  },
+
+  // 아직 설정하지 않은 기기에서, 구글 계정에 올라와 있는 금고를 그대로 가져와 시작한다.
+  async syncAdopt({ password }) {
+    const { vault } = await local.get('vault');
+    if (vault) throw new Error('이미 설정되어 있습니다');
+    const payload = await readRemote();
+    if (!payload || payload.incomplete) throw new Error('동기화된 금고를 찾지 못했습니다');
+    checkRemoteVault(payload.vault);
+    const key = await deriveKeyBytes(String(password ?? ''), fromB64(payload.vault.salt), payload.vault.iterations);
+    let rules;
+    try {
+      await decryptJson(key, payload.vault);
+      rules = (await decryptJson(key, payload.rules)).map(upgradeRule);
+    } catch {
+      throw new Error('비밀번호가 틀렸습니다');
+    }
+    await local.set({ vault: payload.vault });
+    await saveRules(rules);
+    await session.set({ key: toB64(key), lastUsed: Date.now() });
+    await setSyncState({ enabled: true, rev: payload.rev, at: payload.savedAt, error: null, dirty: false });
+  },
+
+  // 이 기기에서만 끈다. 구글 계정에 올라간 내용과 다른 기기는 그대로다.
+  async syncDisable() {
+    await setSyncState({ enabled: false, rev: null, error: null, dirty: false });
+  },
+
+  // 구글 계정에 올라간 내용을 지우고 이 기기의 동기화도 끈다. 이 기기의 계정과 규칙은 남는다.
+  async syncWipe() {
+    await requireKey();
+    await remote.clear();
+    await setSyncState({ enabled: false, rev: null, at: null, error: null, dirty: false });
+  },
+};
+
 // --- 확장 자체 페이지(팝업, 설정)에서 오는 요청 ---
 
 const pageHandlers = {
   async status() {
     const { vault } = await local.get('vault');
+    // 아직 설정 전이면, 구글 계정에 다른 기기가 올려 둔 금고가 있는지 알려 준다.
+    let remoteVault = false;
+    if (!vault) {
+      try {
+        remoteVault = !!(await remote.get('meta')).meta;
+      } catch {
+        // 동기화 저장소를 읽지 못하면 없는 것으로 본다.
+      }
+    }
     return {
       initialized: !!vault,
       unlocked: !!(await getKey({ touch: false })),
       settings: await getSettings(),
       userScripts: userScriptsState(),
+      sync: await getSyncState(),
+      remoteVault,
+      extensionId: chrome.runtime.id,
     };
   },
 
@@ -170,6 +400,8 @@ const pageHandlers = {
       throw new Error('비밀번호가 틀렸습니다');
     }
     await session.set({ key: toB64(key), lastUsed: Date.now() });
+    // 잠겨 있는 동안 다른 기기에서 올라온 변경이 있으면 지금 반영한다.
+    await pullIfEnabled();
   },
 
   async lock() {
@@ -274,50 +506,23 @@ const pageHandlers = {
     return { file, entries: data.entries.length };
   },
 
-  // 지금 있는 것에 합친다. 같은 시크릿의 계정, 내용이 같은 규칙은 다시 넣지 않는다.
+  // 지금 있는 것에 합친다.
   async importBackup({ file, passphrase }) {
     const key = await requireKey();
     const backup = await openWithPassphrase(String(passphrase ?? ''), file);
     const data = await loadData(key);
-    const idMap = new Map();
-    let entries = 0;
-    for (const raw of backup.entries ?? []) {
-      const entry = normalizeEntry(raw);
-      const existing = data.entries.find((e) => e.secret === entry.secret);
-      if (existing) {
-        idMap.set(raw.id, existing.id);
-        continue;
-      }
-      const id = crypto.randomUUID();
-      data.entries.push({ id, alias: cleanAlias(raw.alias), ...entry });
-      idMap.set(raw.id, id);
-      entries++;
-    }
     const rules = await getRules();
-    let added = 0;
-    for (const raw of backup.rules ?? []) {
-      const entryId = idMap.get(raw.entryId);
-      if (!entryId) continue;
-      const rule = normalizeRule({ ...raw, entryId });
-      const same = (r) =>
-        r.alias === rule.alias &&
-        r.pattern === rule.pattern &&
-        r.entryId === rule.entryId &&
-        r.selector === rule.selector &&
-        r.condition === rule.condition &&
-        r.autoRun === rule.autoRun &&
-        r.code === rule.code &&
-        r.repeat === rule.repeat &&
-        r.repeatMs === rule.repeatMs;
-      if (rules.some(same)) continue;
-      rules.push({ id: crypto.randomUUID(), ...rule });
-      added++;
-    }
-    if (entries) await saveData(key, data);
-    if (added) await saveRules(rules);
-    return { entries, rules: added };
+    const added = mergeInto(data, rules, backup);
+    if (added.entries) await saveData(key, data);
+    if (added.rules) await saveRules(rules);
+    return added;
   },
+
+  ...syncHandlers,
 };
+
+// 계정이나 규칙을 바꾸는 요청들. 끝나면 동기화 저장소에도 올린다.
+const MUTATING = new Set(['addEntries', 'updateEntry', 'removeEntry', 'saveRule', 'removeRule', 'importBackup']);
 
 // --- 규칙에 걸린 페이지(content.js)에서 오는 요청 ---
 
@@ -433,7 +638,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   let work;
   if (fromOwnPage && Object.hasOwn(pageHandlers, msg.type)) {
     // 팝업·설정 화면의 요청은 금고를 고칠 수 있으므로 한 줄로 세운다.
-    work = serialize(() => pageHandlers[msg.type](msg));
+    work = serialize(async () => {
+      const result = await pageHandlers[msg.type](msg);
+      if (MUTATING.has(msg.type)) await pushIfEnabled();
+      return result;
+    });
   } else if (!fromOwnPage && sender.tab && sender.frameId === 0 && Object.hasOwn(contentHandlers, msg.type)) {
     // 페이지에서 온 요청은 읽기만 하고 사용자 JS 실행을 기다리기도 하므로 줄에 세우지 않는다.
     // (세우면 오래 걸리는 스크립트 하나가 팝업과 설정 화면까지 멈춰 세운다.)
@@ -455,8 +664,19 @@ async function onBoot() {
   } catch {
     // 지원하지 않는 환경이면 기본값 그대로 둔다.
   }
+  try {
+    await remote.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  } catch {
+    // 위와 같다.
+  }
   await syncContentScripts();
 }
+
+// 다른 기기에서 올린 변경이 도착하면 반영한다. 서비스 워커가 깨어날 때도 한 번 확인해서 놓친 것을 잡는다.
+chrome.storage.onChanged.addListener((_changes, area) => {
+  if (area === 'sync') serialize(pullIfEnabled);
+});
+serialize(pullIfEnabled);
 
 chrome.runtime.onInstalled.addListener(() => serialize(onBoot));
 chrome.runtime.onStartup.addListener(() => serialize(onBoot));

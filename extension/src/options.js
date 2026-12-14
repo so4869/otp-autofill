@@ -1,4 +1,4 @@
-// 설정 페이지: 계정 추가(QR·직접 입력), 사이트 규칙, 백업, 잠금.
+// 설정 페이지: 계정 추가(QR·직접 입력), 사이트 규칙, 백업, 기기 간 동기화, 잠금.
 
 import { parseOtpText, normalizeEntry } from './totp.js';
 import { parsePattern } from './rules.js';
@@ -46,6 +46,15 @@ $('#unlock-form').addEventListener('submit', async (event) => {
   $('#unlock-error').textContent = res.error ?? '';
   if (res.error) return;
   $('#unlock-pass').value = '';
+  await init();
+});
+
+$('#adopt-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const res = await send({ type: 'syncAdopt', password: $('#adopt-pass').value });
+  $('#adopt-error').textContent = res.error ?? '';
+  if (res.error) return;
+  $('#adopt-pass').value = '';
   await init();
 });
 
@@ -501,6 +510,70 @@ $('#import-file').addEventListener('change', async (event) => {
   }
 });
 
+// ---------- 기기 간 동기화 ----------
+
+function renderSync(status) {
+  const state = status.sync;
+  $('#ext-id').textContent = status.extensionId;
+  $('#sync-enabled').checked = state.enabled;
+  let text = '꺼짐';
+  if (state.enabled) text = state.at ? `켜짐 · 마지막 동기화 ${new Date(state.at).toLocaleString()}` : '켜짐';
+  setStatus($('#sync-status'), state.error ?? text, !!state.error);
+}
+
+$('#sync-enabled').addEventListener('change', async (event) => {
+  const box = event.target;
+  const wanted = box.checked;
+  try {
+    if (!wanted) {
+      await call({ type: 'syncDisable' });
+      await init();
+      return;
+    }
+    let res = await call({ type: 'syncEnable' });
+    if (res.status === 'needPassword') {
+      const password = await askPassphrase({
+        title: '동기화된 금고에 연결',
+        hint:
+          '이 구글 계정에 다른 마스터 비밀번호로 만든 금고가 이미 올라와 있습니다. 그 금고의 마스터 비밀번호를 넣으면 ' +
+          '이 기기의 계정과 규칙을 거기에 합칩니다. 이 기기의 마스터 비밀번호도 그 비밀번호로 바뀝니다.',
+        confirmTwice: false,
+        minLength: 1,
+      });
+      if (password == null) {
+        box.checked = false;
+        return;
+      }
+      res = await call({ type: 'syncEnable', password });
+    }
+    await init();
+    let text = '이 기기의 내용을 올렸습니다';
+    if (res.status === 'merged') {
+      text = `이미 올라와 있던 금고와 합쳤습니다 (계정 ${res.entries}개, 규칙 ${res.rules}개)`;
+      if (res.passwordChanged) text += '. 이 기기의 마스터 비밀번호가 그 금고의 비밀번호로 바뀌었습니다';
+    }
+    setStatus($('#sync-status'), text);
+  } catch (error) {
+    box.checked = !wanted;
+    setStatus($('#sync-status'), error.message, true);
+  }
+});
+
+$('#sync-wipe').addEventListener('click', async () => {
+  const ok = confirm(
+    '구글 계정에 올라간 동기화 데이터를 지우고 이 기기의 동기화를 끕니다.\n' +
+      '이 기기의 계정과 규칙은 그대로 남습니다. 동기화가 켜진 다른 기기가 있으면 그 기기가 다시 올릴 수 있습니다.',
+  );
+  if (!ok) return;
+  try {
+    await call({ type: 'syncWipe' });
+    await init();
+    setStatus($('#sync-status'), '동기화 데이터를 지웠습니다');
+  } catch (error) {
+    setStatus($('#sync-status'), error.message, true);
+  }
+});
+
 // ---------- 잠금 ----------
 
 $('#autolock').addEventListener('change', async (event) => {
@@ -522,6 +595,7 @@ $('#lock-now').addEventListener('click', async () => {
 async function init() {
   const status = await send({ type: 'status' });
   $('#setup').hidden = status.initialized;
+  $('#adopt').hidden = status.initialized || !status.remoteVault;
   $('#locked').hidden = !status.initialized || status.unlocked;
   $('#app').hidden = !status.unlocked;
   clearInterval(codeTimer);
@@ -531,6 +605,7 @@ async function init() {
   }
   $('#autolock').value = status.settings.autoLockMinutes;
   showUserScriptsWarning(status.userScripts);
+  renderSync(status);
   await renderEntries();
   codeTimer = setInterval(updateCodes, 1000);
   await renderRules();
